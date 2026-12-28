@@ -39,6 +39,28 @@ import { healthHandler } from "@openstatus/health-hono";
 app.on(["GET", "HEAD"], "/health", auth, healthHandler({ probes }));
 ```
 
+To override the default JSON media type (for example, when your OpenAPI route
+advertises `application/health+json`), set the header in middleware **after**
+the health handler runs. This works with both `GET` and `HEAD` and leaves
+`Cache-Control: no-store` intact:
+
+```ts
+import type { MiddlewareHandler } from "hono";
+
+const healthMediaType: MiddlewareHandler = async (c, next) => {
+  await next();
+  c.header("Content-Type", "application/health+json");
+};
+
+app.on(["GET", "HEAD"], "/health", healthMediaType, healthHandler({ probes }));
+```
+
+With `@hono/zod-openapi`, include `middleware: [healthMediaType]` in the
+health route's `createRoute()` configuration before mounting it with
+`app.openapi()`.
+The middleware changes only the media type, not the health response's JSON
+schema or status code.
+
 `extend` and a function-form `exposeChecks` receive the Hono `Context`.
 Without a type argument the context is loosely typed — `c.get(key)` and
 `c.env` are `unknown`. Pass your app's `Env` to get the same types as your

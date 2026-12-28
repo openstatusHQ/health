@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { type Env, Hono } from "hono";
+import { type Env, Hono, type MiddlewareHandler } from "hono";
 import {
   createHealthCheck,
   DuplicateProbeError,
@@ -91,6 +91,50 @@ test("healthHandler() mounts on a plain route and answers GET and HEAD", async (
   const head = await a.request("/health", { method: "HEAD" });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), "");
+});
+
+test("healthHandler() supports overriding the media type in Hono middleware", async () => {
+  const healthMediaType: MiddlewareHandler = async (c, next) => {
+    await next();
+    c.header("Content-Type", "application/health+json");
+  };
+  const a = new Hono()
+    .on(
+      ["GET", "HEAD"],
+      "/health",
+      healthMediaType,
+      healthHandler({ probes: [ok] }),
+    )
+    .on(
+      ["GET", "HEAD"],
+      "/unhealthy",
+      healthMediaType,
+      healthHandler({ probes: [bad] }),
+    )
+    .get("/default", healthHandler({ probes: [ok] }));
+
+  for (const [path, status, health] of [
+    ["/health", 200, "ok"],
+    ["/unhealthy", 503, "unhealthy"],
+  ] as const) {
+    const res = await a.request(path);
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get("content-type"), "application/health+json");
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal((await res.json()).status, health);
+
+    const head = await a.request(path, { method: "HEAD" });
+    assert.equal(head.status, status);
+    assert.equal(head.headers.get("content-type"), "application/health+json");
+    assert.equal(head.headers.get("cache-control"), "no-store");
+    assert.equal(await head.text(), "");
+  }
+
+  const defaultResponse = await a.request("/default");
+  assert.equal(
+    defaultResponse.headers.get("content-type"),
+    "application/json; charset=utf-8",
+  );
 });
 
 test("healthHandler() types the context from the app's Env", async () => {
